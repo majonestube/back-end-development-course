@@ -5,7 +5,15 @@ var builder = WebApplication.CreateBuilder(args);
 
 var app = builder.Build();
 
+// Order matters!
 app.UseRewriter(new RewriteOptions().AddRedirect("tasks/(.*)", "todos/$1"));
+// Custom middleware
+app.Use(async (context, next) =>
+{
+  Console.WriteLine($"[{context.Request.Method} {context.Request.Path} {DateTime.Now}] Started.");
+  await next(context);
+  Console.WriteLine($"[{context.Request.Method} {context.Request.Path} {DateTime.Now}] Finished.");
+});
 
 var todos = new List<Todo>();
 
@@ -23,6 +31,25 @@ app.MapPost("/todos", (Todo task) =>
 {
   todos.Add(task);
   return TypedResults.Created("/todos/{id}", task);
+})
+.AddEndpointFilter(async (context, next) =>
+{
+  var taskArgument = context.GetArgument<Todo>(0);
+  var errors = new Dictionary<string, string[]>();
+  if (taskArgument.DueDate < DateTime.Now)
+  {
+    errors.Add(nameof(Todo.DueDate), ["Cannot have due date in the past"]);
+  }
+  if (taskArgument.isCompleted)
+  {
+    errors.Add(nameof(Todo.isCompleted), ["Cannot add completed todo"]);
+  }
+  if (errors.Count > 0)
+  {
+    return Results.ValidationProblem(errors);
+  }
+
+  return await next(context);
 });
 
 app.MapDelete("/todos/{id}", (int id) =>
